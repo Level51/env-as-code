@@ -7,14 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const releaseTarball = process.argv[2];
 const temporary = await mkdtemp(join(tmpdir(), 'env-as-code-pack-'));
 const run = (command, args, options = {}) =>
   execFileSync(command, args, { stdio: 'inherit', ...options });
 
 try {
-  run('pnpm', ['pack', '--pack-destination', temporary], { cwd: root });
+  run('npm', ['pack', '--pack-destination', temporary], { cwd: root });
   const tarball = (await readdir(temporary)).find((name) => name.endsWith('.tgz'));
-  assert.ok(tarball, 'pnpm pack produced a tarball');
+  assert.ok(tarball, 'npm pack produced a tarball');
   const npmOptions = [
     '--offline',
     '--no-audit',
@@ -77,6 +78,9 @@ try {
     { cwd: temporary },
   );
   console.log('Packed consumer declarations and README examples passed.');
+  if (releaseTarball) {
+    await copyFile(join(temporary, tarball), releaseTarball);
+  }
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }
