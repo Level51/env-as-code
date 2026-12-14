@@ -13,7 +13,10 @@ function secretIdentity(reference: SecretReference<string>): string {
   return JSON.stringify([reference.provider, reference.key]);
 }
 
-export function createSecretResolver(env: Readonly<Record<string, string | undefined>>) {
+export function createSecretResolver(
+  env: Readonly<Record<string, string | undefined>>,
+  allowEmpty = false,
+) {
   const values = new Map<string, string>();
 
   return async (reference: SecretReference<string>, output: EnvAsCodeErrorContext) => {
@@ -38,12 +41,13 @@ export function createSecretResolver(env: Readonly<Record<string, string | undef
         context,
       );
     }
-    if (value === undefined || value === '') {
+    if (value === undefined || (!allowEmpty && value === '')) {
+      const problem = allowEmpty ? 'missing' : 'missing or empty';
       const target =
         output.environment === undefined ? '' : ` for environment "${output.environment}"`;
       throw new EnvAsCodeError(
         'MISSING_SECRET',
-        `${provider.label} "${reference.key}" is missing or empty for "${output.variable}" in ${JSON.stringify(output.path)}${target}`,
+        `${provider.label} "${reference.key}" is ${problem} for "${output.variable}" in ${JSON.stringify(output.path)}${target}`,
         context,
       );
     }

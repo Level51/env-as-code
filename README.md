@@ -70,7 +70,32 @@ This writes `APP_LABEL="Demo #1"` and `APP_PORT=8108`. Values without an overrid
 - `'single'` and `'double'` require the specified quotes.
 - `'none'` requires an unquoted value.
 
-The serializer targets the [Node.js dotenv dialect](https://nodejs.org/api/environment_variables.html#dotenv). Other parsers can interpret the same file differently. For example, `dotenv@8` truncates a quoted multiline value. Check the parser your application uses before replacing an existing configuration. Values that cannot be represented, including strings with carriage returns or NUL characters, raise `INVALID_VALUE`.
+By default the serializer targets the Node.js dotenv dialect. Values that cannot be represented, including strings with carriage returns or NUL characters, raise `INVALID_VALUE`. [Node.js dotenv documentation](https://nodejs.org/api/environment_variables.html#dotenv)
+
+## Legacy dotenv compatibility
+
+Set `dialect: 'legacy'` on `init()` to generate files that both `dotenv` 8 and `m1/env` 2.2.0 can read. The dialect uses their shared syntax and can be used by projects that only run dotenv 8. SilverStripe is one consumer of `m1/env`.
+
+```ts
+import { gitlabSecret, init, v } from 'env-as-code';
+
+await init({
+  dialect: 'legacy',
+  variables: {
+    APP_CODE: '0012',
+    APP_LABEL: 'Label #1',
+    APP_PRIVATE_KEY: v(gitlabSecret('CI_APP_PRIVATE_KEY'), { format: 'pem' }),
+  },
+})
+  .compile(['APP_CODE', 'APP_LABEL', 'APP_PRIVATE_KEY'], '.env')
+  .execute();
+```
+
+Automatic quoting keeps numbers, booleans, `null` and empty strings as strings in both parsers. It also preserves spaces and hashes, and uses single quotes for literal `${...}` expressions. Bare output preserves the two-character sequences `\n` and `\t` when the rest of the value can also be emitted bare. Both sequences are interpreted by `m1/env` inside quotes. Explicit quote styles use the same checks.
+
+Ordinary values must fit on one line. An actual carriage return or newline, including a trailing one, raises `INVALID_VALUE`. Values with no shared representation also fail, for example `section # \t`, where the space followed by a hash forces quoting. Quoted output is limited to 2,048 backslash pairs to fit within the PHP parser's regular-expression stack. The error identifies the key and compilation stops before any file is replaced.
+
+Use `v(value, { format: 'pem' })` for a PEM string or secret reference. Supply actual LF line breaks. The output uses one double-quoted assignment with `\n` escapes, and both parsers recover the original line breaks, including a final LF. CRLF and an already escaped `\n` sequence are rejected. PEM formatting uses double quotes irrespective of the builder's default quote style.
 
 ## GitLab CI variables
 
@@ -90,7 +115,7 @@ await init({
   .execute();
 ```
 
-`execute()` reads the references needed by the queued outputs. A missing or empty value fails the batch before any file is written. Progress messages and `print()` keep resolved references out of the logs. Secret-bearing files use owner-only permissions (`0600`) on POSIX.
+`execute()` reads the references needed by the queued outputs. A missing value fails the batch before any file is written. An explicitly empty value is allowed in the legacy dialect. The default Node.js dialect requires a nonempty value. Progress messages and `print()` keep resolved references out of the logs. Files containing resolved references use owner-only permissions (`0600`) on POSIX.
 
 Use the GitLab CI/CD variable type **Variable**. A **File** variable exposes a temporary path as its value, which the resolver would use as-is. For environment-scoped variables, give the job a matching GitLab environment and generate that environment's output in the job. Keep generated files containing secrets out of Git, job artifacts, caches, and dotenv reports.
 

@@ -1,27 +1,34 @@
 import { resolve } from 'node:path';
-import { EnvAsCodeError, type EnvAsCodeErrorContext } from './errors.js';
+import { EnvAsCodeError } from './errors.js';
 import { createReporter } from './logger.js';
 import { type SecretReference, isSecretReference } from './secrets/reference.js';
 import { createSecretResolver, reportSecretResolution } from './secrets/resolver.js';
-import { compileDisclaimer, formatValue, isQuoteStyle, isSimpleValue } from './serializer.js';
-import type { EnvOptions, QuoteStyle } from './types.js';
+import { compileDisclaimer, formatLegacyValue, formatValue, isSimpleValue } from './serializer.js';
+import type { EnvOptions, QuoteStyle, ValueOptions } from './types.js';
 import {
   isEnvironmentMap,
   isRecord,
   validateConfig,
   validateEnvironmentValue,
+  validateValueOptions,
 } from './validation.js';
 import { isConfiguredValue } from './value.js';
 import { inspectDestinations, writeOutput } from './writer.js';
 
-type SecretLine = { name: string; reference: SecretReference<string>; style: QuoteStyle };
+type SecretLine = {
+  name: string;
+  reference: SecretReference<string>;
+  style: QuoteStyle;
+  format?: ValueOptions['format'];
+};
 type PreparedFile = { path: string; environment?: string; lines: readonly (string | SecretLine)[] };
 
 export function createBuilder(
   config: EnvOptions & { variables: Record<string, unknown>; environments?: readonly string[] },
 ) {
   const environments = validateConfig(config);
-  const { quotes = 'auto', logger } = config;
+  const { dialect = 'node', quotes = 'auto', logger } = config;
+  const renderValue = dialect === 'legacy' ? formatLegacyValue : formatValue;
   const report = createReporter(logger);
   const compilations = new Map<string, PreparedFile>();
   let execution: Promise<void> | undefined;
@@ -46,31 +53,27 @@ export function createBuilder(
           context,
         );
       }
-      value = validateEnvironmentValue(value, name, environment);
+      value = validateEnvironmentValue(value, name, environment, dialect);
     }
 
     let style = quotes;
+    let format: ValueOptions['format'];
     if (isConfiguredValue(value)) {
       const { config: options } = value;
-      if (!isRecord(options) || (options.quotes !== undefined && !isQuoteStyle(options.quotes))) {
-        throw new EnvAsCodeError(
-          'INVALID_CONFIG',
-          `invalid configuration for variable "${name}"`,
-          context,
-        );
-      }
+      validateValueOptions(options, dialect, context);
       style = options.quotes ?? style;
+      format = options.format;
       value = value._value;
     }
-    if (isSecretReference(value)) return { name, reference: value, style };
+    if (isSecretReference(value)) return { name, reference: value, style, format };
     if (!isSimpleValue(value)) {
       throw new EnvAsCodeError('INVALID_VALUE', `invalid value for variable "${name}"`, context);
     }
-    return `${name}=${formatValue(value, style, context)}`;
+    return `${name}=${renderValue(value, style, context, format)}`;
   }
 
   async function renderFiles(files: readonly PreparedFile[]) {
-    const resolveSecret = createSecretResolver(process.env);
+    const resolveSecret = createSecretResolver(process.env, dialect === 'legacy');
 
     const references = files.flatMap(({ lines }) =>
       lines.filter((line) => typeof line !== 'string').map((line) => line.reference),
@@ -87,12 +90,15 @@ export function createBuilder(
           continue;
         }
         containsSecrets = true;
-        const { name, reference, style } = line;
-        const context: EnvAsCodeErrorContext = { variable: name, environment, path };
+        const { name, reference, style, format } = line;
+        const context = { variable: name, environment, path };
         const value = await resolveSecret(reference, context);
-        contents.push(
-          `${name}=${formatValue(value, style, { ...context, provider: reference.provider, reference: reference.key })}`,
-        );
+        const secretContext = {
+          ...context,
+          provider: reference.provider,
+          reference: reference.key,
+        };
+        contents.push(`${name}=${renderValue(value, style, secretContext, format)}`);
       }
       outputs.push({ contents: contents.join('\n'), containsSecrets });
     }

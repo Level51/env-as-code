@@ -1,7 +1,7 @@
 import { EnvAsCodeError, type EnvAsCodeErrorContext } from './errors.js';
 import { isSecretReference } from './secrets/reference.js';
 import { isQuoteStyle, isSimpleValue } from './serializer.js';
-import type { EnvOptions } from './types.js';
+import type { DotenvDialect, EnvOptions, ValueOptions } from './types.js';
 import { isConfiguredValue } from './value.js';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -14,18 +14,30 @@ function isValue(value: unknown) {
   return isSimpleValue(value) || isSecretReference(value);
 }
 
-function validateValue(value: unknown, context: EnvAsCodeErrorContext) {
+export function validateValueOptions(
+  options: ValueOptions,
+  dialect: DotenvDialect,
+  context: EnvAsCodeErrorContext,
+) {
+  if (
+    !isRecord(options) ||
+    (options.quotes !== undefined && !isQuoteStyle(options.quotes)) ||
+    (options.format !== undefined &&
+      (options.format !== 'pem' ||
+        dialect !== 'legacy' ||
+        (options.quotes !== undefined && options.quotes !== 'auto' && options.quotes !== 'double')))
+  ) {
+    throw new EnvAsCodeError(
+      'INVALID_CONFIG',
+      `invalid configuration for variable "${context.variable}"`,
+      context,
+    );
+  }
+}
+
+function validateValue(value: unknown, dialect: DotenvDialect, context: EnvAsCodeErrorContext) {
   if (isConfiguredValue(value)) {
-    if (
-      !isRecord(value.config) ||
-      (value.config.quotes !== undefined && !isQuoteStyle(value.config.quotes))
-    ) {
-      throw new EnvAsCodeError(
-        'INVALID_CONFIG',
-        `invalid configuration for variable "${context.variable}"`,
-        context,
-      );
-    }
+    validateValueOptions(value.config, dialect, context);
     if (isValue(value._value)) return;
   }
   if (isValue(value)) return;
@@ -46,6 +58,10 @@ export function validateConfig(
 ) {
   if (!isRecord(config) || !isRecord(config.variables)) {
     throw new EnvAsCodeError('INVALID_CONFIG', 'variables must be a record');
+  }
+  const { dialect = 'node' } = config;
+  if (dialect !== 'node' && dialect !== 'legacy') {
+    throw new EnvAsCodeError('INVALID_CONFIG', 'invalid dotenv dialect');
   }
   if (config.quotes !== undefined && !isQuoteStyle(config.quotes)) {
     throw new EnvAsCodeError('INVALID_CONFIG', 'invalid default dotenv quote style');
@@ -84,7 +100,7 @@ export function validateConfig(
       });
     }
     if (!isEnvironmentMap(value)) {
-      validateValue(value, { variable });
+      validateValue(value, dialect, { variable });
       continue;
     }
     if (environments.size === 0) {
@@ -102,7 +118,7 @@ export function validateConfig(
       }
     }
     for (const environment of environments) {
-      validateEnvironmentValue(value, variable, environment);
+      validateEnvironmentValue(value, variable, environment, dialect);
     }
   }
   return environments;
@@ -112,6 +128,7 @@ export function validateEnvironmentValue(
   values: Record<string, unknown>,
   variable: string,
   environment: string,
+  dialect: DotenvDialect,
 ) {
   const context = { variable, environment };
   if (!Object.hasOwn(values, environment)) {
@@ -121,6 +138,6 @@ export function validateEnvironmentValue(
       context,
     );
   }
-  validateValue(values[environment], context);
+  validateValue(values[environment], dialect, context);
   return values[environment];
 }

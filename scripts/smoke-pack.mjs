@@ -36,6 +36,7 @@ try {
   assert.equal(await readFile(join(installed, 'README.md'), 'utf8'), sourceReadme);
   await copyFile(join(root, 'type-tests', 'consumer.ts'), join(temporary, 'consumer.mts'));
   const examples = [...sourceReadme.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
+  const pem = '-----BEGIN PRIVATE KEY-----\nZml4dHVyZQ==\n-----END PRIVATE KEY-----\n';
   const exampleFiles = [];
   for (const [index, [, contents]] of examples.entries()) {
     const directory = join(temporary, `example-${index}`);
@@ -45,19 +46,26 @@ try {
     exampleFiles.push(file);
     run(process.execPath, [file], {
       cwd: directory,
-      env: { ...process.env, CI_TYPESENSE_API_KEY: 'synthetic-pack-fixture' },
+      env: {
+        ...process.env,
+        CI_TYPESENSE_API_KEY: 'synthetic-pack-fixture',
+        CI_APP_PRIVATE_KEY: pem,
+      },
     });
   }
 
-  assert.equal(examples.length, 5);
+  assert.equal(examples.length, 6);
   const readOutput = async (index, file) =>
     parseEnv(await readFile(join(temporary, `example-${index}`, file), 'utf8'));
   assert.deepEqual(await readOutput(0, '.env'), { APP_PORT: '8108', APP_NAME: 'Search' });
   assert.equal((await readOutput(1, '.env.dev')).TYPESENSE_HOST, 'localhost');
   assert.equal((await readOutput(1, '.env.staging')).TYPESENSE_HOST, 'search.example.com');
   assert.equal((await readOutput(2, '.env')).APP_LABEL, 'Demo #1');
-  assert.equal((await readOutput(3, '.env.staging')).TYPESENSE_API_KEY, 'synthetic-pack-fixture');
-  await assert.rejects(readFile(join(temporary, 'example-4', '.env')), { code: 'ENOENT' });
+  const compatible = await readFile(join(temporary, 'example-3', '.env'), 'utf8');
+  assert.equal(parseEnv(compatible).APP_CODE, '0012');
+  assert.ok(compatible.endsWith(`APP_PRIVATE_KEY="${pem.replaceAll('\n', '\\n')}"`));
+  assert.equal((await readOutput(4, '.env.staging')).TYPESENSE_API_KEY, 'synthetic-pack-fixture');
+  await assert.rejects(readFile(join(temporary, 'example-5', '.env')), { code: 'ENOENT' });
 
   const tsc =
     process.env.ENV_AS_CODE_TEST_TSC ?? join(root, 'node_modules', 'typescript', 'bin', 'tsc');

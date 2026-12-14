@@ -1,5 +1,5 @@
 import { EnvAsCodeError, type EnvAsCodeErrorContext } from './errors.js';
-import type { QuoteStyle, SimpleEnvVal } from './types.js';
+import type { QuoteStyle, SimpleEnvVal, ValueOptions } from './types.js';
 
 /** Header written to the first line of each generated file. */
 export const compileDisclaimer =
@@ -13,21 +13,25 @@ export function isQuoteStyle(value: unknown): value is QuoteStyle {
   return value === 'auto' || value === 'none' || value === 'single' || value === 'double';
 }
 
+function dotenvText(value: SimpleEnvVal, context: EnvAsCodeErrorContext): string {
+  const text = String(value);
+  if (text.includes('\r') || text.includes('\0') || /[\uD800-\uDFFF]/u.test(text)) {
+    throw new EnvAsCodeError(
+      'INVALID_VALUE',
+      `value for "${context.variable}" cannot be represented in a UTF-8 dotenv file`,
+      context,
+    );
+  }
+  return text;
+}
+
 export function formatValue(
   value: SimpleEnvVal,
   style: QuoteStyle,
   context: EnvAsCodeErrorContext,
 ): string {
   const name = context.variable;
-  const text = String(value);
-
-  if (text.includes('\r') || text.includes('\0') || /[\uD800-\uDFFF]/u.test(text)) {
-    throw new EnvAsCodeError(
-      'INVALID_VALUE',
-      `value for "${name}" cannot be represented in a UTF-8 dotenv file`,
-      context,
-    );
-  }
+  const text = dotenvText(value, context);
 
   if (
     (style === 'auto' || style === 'none') &&
@@ -54,6 +58,75 @@ export function formatValue(
   throw new EnvAsCodeError(
     'INVALID_VALUE',
     `value for "${name}" cannot be represented with ${style} dotenv quoting`,
+    context,
+  );
+}
+
+const m1Scalar = /^(?:true|false|yes|no|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/i;
+const m1Expansion = /\$\{[^\n]*?\}/;
+const m1QuotedEscape = /\\[nt'"]/;
+// m1/env's quoted-string regex can exhaust PHP's PCRE JIT stack on many escape pairs.
+const maxQuotedEscapePairs = 2048;
+
+export function formatLegacyValue(
+  value: SimpleEnvVal,
+  style: QuoteStyle,
+  context: EnvAsCodeErrorContext & { variable: string },
+  format?: ValueOptions['format'],
+): string {
+  const name = context.variable;
+  // m1/env strips a leading "export" from the key and rejects underscore-only keys.
+  // dotenv 8 stores values on a plain object and cannot return an own "__proto__" key.
+  if (name.startsWith('export') || /^_+$/.test(name) || name === '__proto__') {
+    throw new EnvAsCodeError(
+      'INVALID_VARIABLE',
+      `variable "${name}" cannot be represented in the legacy dotenv dialect`,
+      context,
+    );
+  }
+
+  const text = dotenvText(value, context);
+  const pem = format === 'pem';
+  const expands = m1Expansion.test(text);
+  if (!/[\u2028\u2029]/.test(text) && (pem ? typeof value === 'string' : !text.includes('\n'))) {
+    // Both parsers trim bare values. m1/env additionally handles comments, types and expansion.
+    if (
+      !pem &&
+      (style === 'auto' || style === 'none') &&
+      text.trim() === text &&
+      text !== '' &&
+      text !== 'null' &&
+      !/^['"#]/.test(text) &&
+      !text.includes(' #') &&
+      !m1Scalar.test(text) &&
+      !expands
+    ) {
+      return text;
+    }
+
+    // m1/env consumes these escapes in either quote style. dotenv 8 only consumes
+    // backslash-n in double quotes, so only introduce that escape for actual PEM LF.
+    const quoted = pem ? text.replaceAll('\n', '\\n') : text;
+    const escapePairs = quoted.match(/\\./g)?.length ?? 0;
+    const trailingBackslashes = quoted.endsWith('\\') ? quoted.match(/\\+$/)![0].length : 0;
+    if (
+      !m1QuotedEscape.test(text) &&
+      trailingBackslashes % 2 === 0 &&
+      escapePairs <= maxQuotedEscapePairs
+    ) {
+      if (!pem && (style === 'auto' || style === 'single') && !text.includes("'")) {
+        return `'${text}'`;
+      }
+      if ((pem || style === 'auto' || style === 'double') && !text.includes('"') && !expands) {
+        return `"${quoted}"`;
+      }
+    }
+  }
+
+  const quoting = pem ? 'PEM formatting' : `${style} quoting`;
+  throw new EnvAsCodeError(
+    'INVALID_VALUE',
+    `value for "${name}" cannot be represented in the legacy dotenv dialect with ${quoting}`,
     context,
   );
 }

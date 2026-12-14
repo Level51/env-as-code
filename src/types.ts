@@ -1,17 +1,24 @@
 import type { SecretReference } from './secrets/reference.js';
 import type { ConfiguredValue } from './value.js';
 
-/** How to quote values in the generated Node.js dotenv file. */
+/** How to quote values in the generated dotenv file. */
 export type QuoteStyle = 'auto' | 'single' | 'double' | 'none';
+
+/** Parser compatibility for the generated dotenv file. */
+export type DotenvDialect = 'node' | 'legacy';
 
 /** Formatting options for an individual value. */
 export interface ValueOptions {
   /** Overrides the default quote style for this value. */
   readonly quotes?: QuoteStyle;
+  /** In the legacy dialect, use double quotes and escape LF in a PEM string. */
+  readonly format?: 'pem';
 }
 
 /** Settings shared by every output in a builder. */
 export interface EnvOptions {
+  /** Uses Node.js dotenv syntax by default. Legacy targets both dotenv 8 and m1/env 2.2.0. */
+  dialect?: DotenvDialect;
   /** Default quote style. Uses auto when omitted. */
   quotes?: QuoteStyle;
   /** Progress sink. Defaults to stderr. Pass false to disable progress messages. */

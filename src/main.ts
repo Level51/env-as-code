@@ -11,7 +11,7 @@ export { EnvAsCodeError, type EnvAsCodeErrorCode, type EnvAsCodeErrorContext } f
 export { gitlabSecret } from './secrets/gitlab.js';
 export type { SecretReference } from './secrets/reference.js';
 export { compileDisclaimer } from './serializer.js';
-export type { EnvBuilder, EnvOptions, QuoteStyle, ValueOptions } from './types.js';
+export type { DotenvDialect, EnvBuilder, EnvOptions, QuoteStyle, ValueOptions } from './types.js';
 export { v, type ConfiguredValue } from './value.js';
 
 /** Create a builder for shared variables. Call compile() to select outputs. */
