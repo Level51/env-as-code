@@ -1,0 +1,18 @@
+# Ignore dependencies and generated/output folders
+node_modules/
+**/node_modules/**
+
+# Common build artifacts
+dist/
+build/
+out/
+.out/
+coverage/
+
+# IDE/editor folders
+.idea/
+.vscode/
+
+# Misc
+*.min.js
+*.min.ts

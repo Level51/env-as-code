@@ -1,0 +1,8 @@
+{
+  "name": "env-as-code-gitlab-demo",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "env-as-code": "file:vendor/env-as-code.tgz"
+  }
+}

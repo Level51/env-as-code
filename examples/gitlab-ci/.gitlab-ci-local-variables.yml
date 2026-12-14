@@ -1,0 +1,6 @@
+# Synthetic values for GitLab CI Local. Use project CI/CD variables on GitLab.
+ENV_AS_CODE_DEMO_API_KEY:
+  type: variable
+  values:
+    staging: 'demo-staging#only'
+    production: 'demo-production#only'

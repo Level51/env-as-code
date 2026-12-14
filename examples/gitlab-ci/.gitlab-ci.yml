@@ -1,0 +1,25 @@
+default:
+  image: node:24.15.0
+  before_script:
+    - npm install --cache .npm-cache --offline --ignore-scripts --no-audit --no-fund --no-package-lock
+
+test_staging:
+  environment:
+    name: staging
+    action: verify
+  script:
+    - node verify.mjs
+
+test_production:
+  environment:
+    name: production
+    action: verify
+  script:
+    - node verify.mjs
+
+test_missing_secret:
+  environment:
+    name: review
+    action: verify
+  script:
+    - node verify.mjs

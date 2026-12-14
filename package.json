@@ -1,0 +1,54 @@
+{
+  "name": "env-as-code",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/main.d.ts",
+      "import": "./dist/main.js"
+    }
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "packageManager": "pnpm@10.6.5",
+  "description": "Environment config (such as dotenv files) as TypeScript Code",
+  "author": "Julian Scheuchenzuber <js@lvl51.de>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Level51/env-as-code.git"
+  },
+  "homepage": "https://github.com/Level51/env-as-code",
+  "bugs": {
+    "url": "https://github.com/Level51/env-as-code/issues"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build",
+    "test": "pnpm run test:types && bun test",
+    "test:types": "pnpm run build && tsc --noEmit",
+    "lint": "oxlint --type-aware",
+    "lint:fix": "oxlint --type-aware --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test:pack": "node scripts/smoke-pack.mjs"
+  },
+  "devDependencies": {
+    "bun-types": "^1.3.2",
+    "prettier": "^3.4.1",
+    "oxlint": "^1.30.0",
+    "oxlint-tsgolint": "^0.8.2",
+    "typescript": "5.9.3"
+  },
+  "keywords": [
+    "dotenv",
+    "env",
+    "typescript",
+    "gitlab-ci"
+  ],
+  "engines": {
+    "node": ">=24"
+  }
+}
